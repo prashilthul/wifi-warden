@@ -82,9 +82,9 @@ pub fn parse_dev_info(text: &str) -> DevInfo {
         // Only a `:` before any whitespace separates, so the later colons in
         // "channel 6 (2437 MHz), width: 20 MHz, center1: 2437 MHz" are left
         // alone.
-        let colon = line.find(':').filter(|&i| {
-            line.find(|c: char| c.is_whitespace()).map_or(false, |w| i < w)
-        });
+        let colon = line
+            .find(':')
+            .filter(|&i| line.find(|c: char| c.is_whitespace()).is_some_and(|w| i < w));
         let (key, value) = match colon {
             Some(i) => (line[..i].trim(), line[i + 1..].trim()),
             None => {
