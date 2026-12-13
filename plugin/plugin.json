@@ -1,0 +1,25 @@
+{
+    "id": "wifiwarden",
+    "name": "Hotspot Clients",
+    "description": "Who is connected to the hotspot, and a button to disconnect them",
+    "version": "0.1.0",
+    "author": "prash",
+    "type": "composite",
+    "capabilities": [
+        "dankbar-widget",
+        "dash-tab"
+    ],
+    "components": {
+        "widget": "./WifiwardenWidget.qml",
+        "dash": "./WifiwardenTab.qml"
+    },
+    "dash": {
+        "title": "Hotspot"
+    },
+    "icon": "wifi",
+    "permissions": [
+        "process",
+        "settings_read",
+        "settings_write"
+    ]
+}

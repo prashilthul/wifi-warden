@@ -13,8 +13,9 @@ your bar and your dashboard, styled like the rest of DMS.
   dashboard:  a "Hotspot" tab with one card per connected device
 ```
 
-**Status: design.** Nothing is built yet. This README describes the product;
-[`PLAN.md`](PLAN.md) is the build plan.
+**Status: built, one install step left.** The binary and the plugin exist and
+the plugin loads in DMS. Installing the binary to `/usr/bin` (so `pkexec` can
+re-run it) needs your password: run `./install.sh`.
 
 ---
 
@@ -162,7 +163,12 @@ The same data, with room to breathe. One card per device:
 
 ## Install
 
-Not built yet. The intended shape:
+```
+./install.sh
+```
+
+then restart DMS and enable "Hotspot Clients" in Settings → Plugins. The script
+does exactly this:
 
 ```
 source tree                     everything lives in this one directory
