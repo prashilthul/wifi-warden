@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import qs.Common
 import qs.Services
@@ -17,6 +18,7 @@ PluginComponent {
     property var clients: []
     property string iface: ""
     property string ssid: ""
+    property var channel: null
     property var rates: ({})
     property var prevCounters: ({})
     property double lastPollAt: 0
@@ -66,7 +68,7 @@ PluginComponent {
         if (root.warnedMissing)
             return;
         root.warnedMissing = true;
-        ToastService.showError("wifiwarden is not installed", stderr || "Install the binary to /usr/bin/wifiwarden");
+        root.notify("wifiwarden is not installed", stderr || "Install the binary to /usr/bin/wifiwarden", "critical");
     }
 
     function apply(data) {
@@ -88,11 +90,20 @@ PluginComponent {
             }
         }
 
+        if (root.lastPollAt > 0) {
+            const known = new Set(root.clients.map(c => c.mac));
+            for (const client of data.clients || []) {
+                if (!known.has(client.mac))
+                    root.notify(root.displayName(client) + " joined your hotspot", (client.ip || "") + (client.model ? " · " + client.model : ""), "normal");
+            }
+        }
+
         root.rates = nextRates;
         root.prevCounters = nextCounters;
         root.clients = data.clients || [];
         root.iface = data.interface || "";
         root.ssid = data.ssid || "";
+        root.channel = data.channel;
         root.lastPollAt = now;
         root.warnedMissing = false;
     }
@@ -135,6 +146,30 @@ PluginComponent {
         return h + "h " + String(m % 60).padStart(2, "0") + "m";
     }
 
+    // Real desktop notification, so it lands in DMS's popup stack and history like any other.
+    function notify(title, body, urgency) {
+        Proc.runCommand("wifiwarden.notify." + Date.now(), ["notify-send", "-a", "Wifiwarden", "-i", "network-wireless-hotspot", "-u", urgency, title, body], () => {}, 0);
+    }
+
+    function copy(value) {
+        Quickshell.clipboardText = value;
+    }
+
+    function signalIcon(dbm) {
+        if (dbm == null)
+            return "signal_wifi_off";
+        if (dbm >= -50)
+            return "wifi";
+        if (dbm >= -60)
+            return "network_wifi_3_bar";
+        if (dbm >= -70)
+            return "network_wifi_2_bar";
+        return "network_wifi_1_bar";
+    }
+
+    readonly property real totalDown: root.visibleClients.reduce((s, c) => s + ((root.rates[c.mac] || {}).down || 0), 0)
+    readonly property real totalUp: root.visibleClients.reduce((s, c) => s + ((root.rates[c.mac] || {}).up || 0), 0)
+
     function displayName(client) {
         return client.name || client.ip || client.mac;
     }
@@ -152,7 +187,7 @@ PluginComponent {
                 return;
             const message = (stdout || "").trim().split("\n").pop() || "kick failed";
             root.errors = Object.assign({}, root.errors, { [mac]: message });
-            ToastService.showError("Could not disconnect " + mac, message);
+            root.notify("Could not disconnect " + mac, message, "critical");
         }, 0);
     }
 
@@ -161,12 +196,11 @@ PluginComponent {
     horizontalBarPill: Component {
         // Material Symbols glyph, the same way the shell's own bar icons render.
         // Tinted primary while someone is connected, so a glance is enough.
-        Item {
-            implicitWidth: root.iconSize
-            implicitHeight: root.iconSize
+        Row {
+            spacing: 2
 
             StyledText {
-                anchors.centerIn: parent
+                anchors.verticalCenter: parent.verticalCenter
                 text: "wifi_tethering"
                 font.family: "Material Symbols Rounded"
                 font.pixelSize: root.iconSize
@@ -176,6 +210,15 @@ PluginComponent {
                     ColorAnimation { duration: Theme.shortDuration }
                 }
             }
+
+            StyledText {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root.visibleClients.length > 0
+                text: root.visibleClients.length
+                font.pixelSize: Theme.fontSizeSmall
+                font.weight: Font.Medium
+                color: Theme.primary
+            }
         }
     }
 
@@ -183,121 +226,362 @@ PluginComponent {
 
     // ---- popout ------------------------------------------------------------
 
-    popoutWidth: 440
-    popoutHeight: Math.min(560, 120 + Math.max(1, root.visibleClients.length) * 84)
+    popoutWidth: 460
+    popoutHeight: Math.min(620, 110 + Math.max(1, root.visibleClients.length) * 190)
 
     popoutContent: Component {
         PopoutComponent {
             id: popout
-            headerText: root.iface ? (root.ssid || root.iface) + " · " + root.visibleClients.length + (root.visibleClients.length === 1 ? " device" : " devices") : "Hotspot off"
-            detailsText: root.iface ? "" : "No interface is in AP mode."
+
+            property string copiedValue: ""
+
+            Timer {
+                id: copiedTimer
+                interval: 1400
+                onTriggered: popout.copiedValue = ""
+            }
 
             Column {
                 width: parent.width
-                spacing: Theme.spacingS
+                spacing: Theme.spacingM
 
+                // ---- header ----
+                Row {
+                    width: parent.width
+                    spacing: Theme.spacingM
+
+                    Rectangle {
+                        id: headIcon
+                        width: 44
+                        height: 44
+                        radius: width / 2
+                        color: Theme.withAlpha(Theme.primary, Theme.tonalTintAlpha)
+
+                        StyledText {
+                            anchors.centerIn: parent
+                            text: root.iface ? "wifi_tethering" : "wifi_tethering_off"
+                            font.family: "Material Symbols Rounded"
+                            font.pixelSize: 24
+                            color: Theme.primary
+                        }
+                    }
+
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - headIcon.width - headTotals.width - 2 * Theme.spacingM
+                        spacing: 2
+
+                        StyledText {
+                            text: root.iface ? (root.ssid || root.iface) : "Hotspot is off"
+                            color: Theme.onSurface
+                            font.pixelSize: Theme.fontSizeLarge
+                            font.weight: Font.Bold
+                            elide: Text.ElideRight
+                            width: parent.width
+                        }
+
+                        StyledText {
+                            text: root.iface ? root.visibleClients.length + (root.visibleClients.length === 1 ? " device" : " devices") + (root.channel != null ? " · channel " + root.channel : "") : "No interface is in AP mode"
+                            color: Theme.onSurfaceVariant
+                            font.pixelSize: Theme.fontSizeSmall
+                        }
+                    }
+
+                    Column {
+                        id: headTotals
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: root.visibleClients.length > 0
+                        spacing: 2
+
+                        StyledText {
+                            anchors.right: parent.right
+                            text: "\u2193 " + root.formatRate(root.totalDown)
+                            color: Theme.onSurface
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Font.Medium
+                        }
+
+                        StyledText {
+                            anchors.right: parent.right
+                            text: "\u2191 " + root.formatRate(root.totalUp)
+                            color: Theme.onSurface
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Font.Medium
+                        }
+                    }
+                }
+
+                // ---- device cards ----
                 Repeater {
                     model: root.visibleClients
 
-                    // One device row, built like the shell's CcListRow: a
-                    // tinted leading icon box, title + supporting line, and
-                    // one trailing action.
                     StyledRect {
-                        id: row
+                        id: card
                         required property var modelData
 
                         readonly property var rate: root.rates[modelData.mac] || {}
                         readonly property bool isPhone: /android|iphone|ipad|pixel|galaxy|cph|phone|oneplus|mi |redmi/i.test((modelData.name || "") + " " + (modelData.model || ""))
-                        readonly property bool hasError: (root.errors[modelData.mac] || "") !== ""
+                        readonly property bool weak: modelData.signal_dbm != null && modelData.signal_dbm < -70
+                        readonly property string error: root.errors[modelData.mac] || ""
 
                         width: parent.width
-                        height: 68
+                        height: body.implicitHeight + 2 * Theme.spacingM
                         radius: Theme.cornerRadius
-                        color: rowArea.containsMouse ? Theme.surfaceHover : Theme.chipSurface
-
-                        Behavior on color {
-                            ColorAnimation { duration: Theme.shortDuration }
-                        }
-
-                        Rectangle {
-                            id: iconBox
-                            anchors.left: parent.left
-                            anchors.leftMargin: Theme.spacingM
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 38
-                            height: 38
-                            radius: Theme.fullRadius(width, height)
-                            color: Theme.withAlpha(Theme.primary, Theme.tonalTintAlpha)
-
-                            StyledText {
-                                anchors.centerIn: parent
-                                text: row.isPhone ? "smartphone" : "computer"
-                                font.family: "Material Symbols Rounded"
-                                font.pixelSize: 21
-                                color: Theme.primary
-                            }
-                        }
+                        color: Theme.chipSurface
 
                         Column {
-                            anchors.left: iconBox.right
-                            anchors.right: kickButton.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.leftMargin: Theme.spacingM
-                            anchors.rightMargin: Theme.spacingM
-                            spacing: 2
+                            id: body
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: Theme.spacingM
+                            spacing: Theme.spacingM
 
-                            StyledText {
-                                text: root.displayName(row.modelData)
-                                color: Theme.onSurface
-                                font.pixelSize: Theme.fontSizeMedium
-                                font.weight: Font.Medium
-                                elide: Text.ElideRight
-                                width: parent.width
-                            }
-
+                            // identity + signal
                             Row {
-                                spacing: Theme.spacingXS
+                                width: parent.width
+                                spacing: Theme.spacingM
 
-                                StyledText {
-                                    text: row.modelData.ip || "no ip"
-                                    color: Theme.onSurfaceVariant
-                                    font.pixelSize: Theme.fontSizeSmall
+                                Rectangle {
+                                    id: avatar
+                                    width: 40
+                                    height: 40
+                                    radius: width / 2
+                                    color: Theme.withAlpha(Theme.primary, Theme.tonalTintAlpha)
+
+                                    StyledText {
+                                        anchors.centerIn: parent
+                                        text: card.isPhone ? "smartphone" : "computer"
+                                        font.family: "Material Symbols Rounded"
+                                        font.pixelSize: 22
+                                        color: Theme.primary
+                                    }
                                 }
 
-                                StyledText {
-                                    text: "·"
-                                    color: Theme.outlineVariant
-                                    font.pixelSize: Theme.fontSizeSmall
+                                Column {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - avatar.width - sigBadge.width - 2 * Theme.spacingM
+                                    spacing: 2
+
+                                    StyledText {
+                                        text: root.displayName(card.modelData)
+                                        color: Theme.onSurface
+                                        font.pixelSize: Theme.fontSizeMedium
+                                        font.weight: Font.Medium
+                                        elide: Text.ElideRight
+                                        width: parent.width
+                                    }
+
+                                    StyledText {
+                                        text: card.modelData.model || card.modelData.ip || ""
+                                        color: Theme.onSurfaceVariant
+                                        font.pixelSize: Theme.fontSizeSmall
+                                        elide: Text.ElideRight
+                                        width: parent.width
+                                    }
                                 }
 
-                                StyledText {
-                                    text: (row.modelData.signal_dbm != null ? row.modelData.signal_dbm + " dBm" : "no signal")
-                                    color: Theme.onSurfaceVariant
-                                    font.pixelSize: Theme.fontSizeSmall
+                                Rectangle {
+                                    id: sigBadge
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: sigRow.implicitWidth + 2 * Theme.spacingS
+                                    height: 26
+                                    radius: height / 2
+                                    color: Theme.withAlpha(card.weak ? Theme.error : Theme.primary, 0.14)
+
+                                    Row {
+                                        id: sigRow
+                                        anchors.centerIn: parent
+                                        spacing: 4
+
+                                        StyledText {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: root.signalIcon(card.modelData.signal_dbm)
+                                            font.family: "Material Symbols Rounded"
+                                            font.pixelSize: 16
+                                            color: card.weak ? Theme.error : Theme.primary
+                                        }
+
+                                        StyledText {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: card.modelData.signal_dbm != null ? card.modelData.signal_dbm + " dBm" : "—"
+                                            font.pixelSize: Theme.fontSizeSmall
+                                            font.weight: Font.Medium
+                                            color: card.weak ? Theme.error : Theme.primary
+                                        }
+                                    }
+                                }
+                            }
+
+                            // stats
+                            Row {
+                                width: parent.width
+                                spacing: Theme.spacingS
+
+                                Repeater {
+                                    model: [
+                                        { label: "DOWNLOAD", main: root.formatRate(card.rate.down), sub: root.formatBytes(card.modelData.rx_bytes) + " total" },
+                                        { label: "UPLOAD", main: root.formatRate(card.rate.up), sub: root.formatBytes(card.modelData.tx_bytes) + " total" },
+                                        { label: "CONNECTED", main: root.formatDuration(card.modelData.connected_seconds), sub: "this session" }
+                                    ]
+
+                                    Rectangle {
+                                        id: cell
+                                        required property var modelData
+                                        width: (parent.width - 2 * Theme.spacingS) / 3
+                                        height: cellCol.implicitHeight + 2 * Theme.spacingS
+                                        radius: Theme.cornerRadius / 1.5
+                                        color: Theme.withAlpha(Theme.onSurface, 0.05)
+
+                                        Column {
+                                            id: cellCol
+                                            anchors.fill: parent
+                                            anchors.margins: Theme.spacingS
+                                            spacing: 1
+
+                                            StyledText {
+                                                text: cell.modelData.label
+                                                color: Theme.onSurfaceVariant
+                                                font.pixelSize: 10
+                                                font.letterSpacing: 0.8
+                                            }
+
+                                            StyledText {
+                                                text: cell.modelData.main
+                                                color: Theme.onSurface
+                                                font.pixelSize: Theme.fontSizeMedium
+                                                font.weight: Font.Medium
+                                            }
+
+                                            StyledText {
+                                                text: cell.modelData.sub
+                                                color: Theme.onSurfaceVariant
+                                                font.pixelSize: Theme.fontSizeSmall - 1
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // copy chips + disconnect
+                            Item {
+                                width: parent.width
+                                height: 28
+
+                                Row {
+                                  spacing: Theme.spacingS
+                                  anchors.verticalCenter: parent.verticalCenter
+
+                                Repeater {
+                                    model: [
+                                        { value: card.modelData.ip || "" },
+                                        { value: card.modelData.mac }
+                                    ]
+
+                                    Rectangle {
+                                        id: chip
+                                        required property var modelData
+                                        readonly property bool done: popout.copiedValue === modelData.value
+                                        visible: modelData.value !== ""
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: chipRow.implicitWidth + 2 * Theme.spacingS
+                                        height: 28
+                                        radius: height / 2
+                                        color: chipArea.containsMouse ? Theme.withAlpha(Theme.primary, 0.16) : Theme.withAlpha(Theme.onSurface, 0.06)
+
+                                        Behavior on color {
+                                            ColorAnimation { duration: Theme.shortDuration }
+                                        }
+
+                                        Row {
+                                            id: chipRow
+                                            anchors.centerIn: parent
+                                            spacing: 4
+
+                                            StyledText {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: chip.modelData.value
+                                                color: Theme.onSurfaceVariant
+                                                font.pixelSize: Theme.fontSizeSmall - 1
+                                            }
+
+                                            StyledText {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: chip.done ? "check" : "content_copy"
+                                                font.family: "Material Symbols Rounded"
+                                                font.pixelSize: 13
+                                                color: chip.done ? Theme.primary : Theme.onSurfaceVariant
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: chipArea
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                root.copy(chip.modelData.value);
+                                                popout.copiedValue = chip.modelData.value;
+                                                copiedTimer.restart();
+                                            }
+                                        }
+                                    }
+                                }
                                 }
 
-                                StyledText {
-                                    text: "·"
-                                    color: Theme.outlineVariant
-                                    font.pixelSize: Theme.fontSizeSmall
-                                }
+                                Rectangle {
+                                    id: kickButton
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: Theme.spacingM
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 112
+                                    height: 28
+                                    radius: height / 2
+                                    color: kickArea.containsMouse ? Theme.withAlpha(Theme.error, 0.28) : Theme.withAlpha(Theme.error, 0.12)
+                                    scale: kickArea.pressed ? 0.95 : 1
 
-                                StyledText {
-                                    text: "\u2193 " + root.formatRate(row.rate.down)
-                                    color: Theme.onSurfaceVariant
-                                    font.pixelSize: Theme.fontSizeSmall
-                                }
+                                    Behavior on color {
+                                        ColorAnimation { duration: Theme.shortDuration }
+                                    }
 
-                                StyledText {
-                                    text: "\u2191 " + root.formatRate(row.rate.up)
-                                    color: Theme.onSurfaceVariant
-                                    font.pixelSize: Theme.fontSizeSmall
+                                    Behavior on scale {
+                                        NumberAnimation { duration: 80 }
+                                    }
+
+                                    Row {
+                                        anchors.centerIn: parent
+                                        spacing: 4
+
+                                        StyledText {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: "link_off"
+                                            font.family: "Material Symbols Rounded"
+                                            font.pixelSize: 16
+                                            color: Theme.error
+                                        }
+
+                                        StyledText {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: "Disconnect"
+                                            font.pixelSize: Theme.fontSizeSmall
+                                            font.weight: Font.Medium
+                                            color: Theme.error
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: kickArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.kick(card.modelData.mac)
+                                    }
                                 }
                             }
 
                             StyledText {
-                                visible: row.hasError
-                                text: root.errors[row.modelData.mac] || ""
+                                visible: card.error !== ""
+                                text: card.error
                                 color: Theme.error
                                 font.pixelSize: Theme.fontSizeSmall
                                 elide: Text.ElideRight
@@ -305,48 +589,6 @@ PluginComponent {
                             }
                         }
 
-                        Rectangle {
-                            id: kickButton
-                            anchors.right: parent.right
-                            anchors.rightMargin: Theme.spacingM
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 32
-                            height: 32
-                            radius: Theme.fullRadius(width, height)
-                            color: kickArea.containsMouse ? Theme.withAlpha(Theme.error, Theme.tonalTintAlpha) : "transparent"
-
-                            Behavior on color {
-                                ColorAnimation { duration: Theme.shortDuration }
-                            }
-
-                            StyledText {
-                                anchors.centerIn: parent
-                                text: "link_off"
-                                font.family: "Material Symbols Rounded"
-                                font.pixelSize: 18
-                                color: kickArea.containsMouse ? Theme.error : Theme.onSurfaceVariant
-
-                                Behavior on color {
-                                    ColorAnimation { duration: Theme.shortDuration }
-                                }
-                            }
-
-                            MouseArea {
-                                id: kickArea
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.kick(row.modelData.mac)
-                            }
-                        }
-
-                        MouseArea {
-                            id: rowArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.NoButton
-                            cursorShape: Qt.ArrowCursor
-                        }
                     }
                 }
 
@@ -355,24 +597,11 @@ PluginComponent {
                     width: parent.width
                     height: 72
 
-                    Column {
+                    StyledText {
                         anchors.centerIn: parent
-                        spacing: Theme.spacingXS
-
-                        StyledText {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: root.iface ? "wifi_tethering_off" : "wifi_off"
-                            font.family: "Material Symbols Rounded"
-                            font.pixelSize: 28
-                            color: Theme.outlineVariant
-                        }
-
-                        StyledText {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: root.iface ? "Nobody is connected." : "No interface is in AP mode."
-                            color: Theme.onSurfaceVariant
-                            font.pixelSize: Theme.fontSizeSmall
-                        }
+                        text: root.iface ? "Nobody is connected." : "Turn on the hotspot to see devices."
+                        color: Theme.onSurfaceVariant
+                        font.pixelSize: Theme.fontSizeSmall
                     }
                 }
             }
