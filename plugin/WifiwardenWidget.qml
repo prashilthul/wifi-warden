@@ -1,7 +1,5 @@
 import QtQuick
-import Quickshell
 import Quickshell.Io
-import Quickshell.Widgets
 import qs.Common
 import qs.Services
 import qs.Modules.Plugins
@@ -14,7 +12,6 @@ PluginComponent {
     id: root
 
     readonly property int pollIntervalMs: Math.max(1000, Math.min(10000, (pluginData.pollInterval ?? 2) * 1000))
-    readonly property bool showMac: pluginData.showMac ?? false
     readonly property int hideIdleMinutes: parseInt(pluginData.hideIdleMinutes ?? "0") || 0
 
     property var clients: []
@@ -142,18 +139,6 @@ PluginComponent {
         return client.name || client.ip || client.mac;
     }
 
-    function signalBars(dbm) {
-        if (dbm == null)
-            return "▁▁▁▁";
-        if (dbm >= -50)
-            return "▂▄▆█";
-        if (dbm >= -60)
-            return "▂▄▆_";
-        if (dbm >= -70)
-            return "▂▄__";
-        return "▂___";
-    }
-
     // ---- kick --------------------------------------------------------------
 
     function kick(mac) {
@@ -174,17 +159,22 @@ PluginComponent {
     // ---- bar pill ----------------------------------------------------------
 
     horizontalBarPill: Component {
-        // Icon-only, like the clipboard button beside it. The count and the
-        // client list live in the popout, one click away.
+        // Material Symbols glyph, the same way the shell's own bar icons render.
+        // Tinted primary while someone is connected, so a glance is enough.
         Item {
             implicitWidth: root.iconSize
             implicitHeight: root.iconSize
 
-            IconImage {
-                id: pillIcon
-                source: Quickshell.iconPath("network-wireless-symbolic", "wifi")
-                implicitSize: root.iconSize
+            StyledText {
                 anchors.centerIn: parent
+                text: "wifi_tethering"
+                font.family: "Material Symbols Rounded"
+                font.pixelSize: root.iconSize
+                color: root.visibleClients.length > 0 ? Theme.primary : Theme.widgetIconColor
+
+                Behavior on color {
+                    ColorAnimation { duration: Theme.shortDuration }
+                }
             }
         }
     }
@@ -193,8 +183,8 @@ PluginComponent {
 
     // ---- popout ------------------------------------------------------------
 
-    popoutWidth: 420
-    popoutHeight: Math.min(560, 140 + Math.max(1, root.visibleClients.length) * 92)
+    popoutWidth: 440
+    popoutHeight: Math.min(560, 120 + Math.max(1, root.visibleClients.length) * 84)
 
     popoutContent: Component {
         PopoutComponent {
@@ -209,21 +199,52 @@ PluginComponent {
                 Repeater {
                     model: root.visibleClients
 
+                    // One device row, built like the shell's CcListRow: a
+                    // tinted leading icon box, title + supporting line, and
+                    // one trailing action.
                     StyledRect {
                         id: row
                         required property var modelData
+
+                        readonly property var rate: root.rates[modelData.mac] || {}
+                        readonly property bool isPhone: /android|iphone|ipad|pixel|galaxy|cph|phone|oneplus|mi |redmi/i.test((modelData.name || "") + " " + (modelData.model || ""))
+                        readonly property bool hasError: (root.errors[modelData.mac] || "") !== ""
+
                         width: parent.width
-                        height: 84
+                        height: 68
                         radius: Theme.cornerRadius
-                        color: Theme.chipSurface
+                        color: rowArea.containsMouse ? Theme.surfaceHover : Theme.chipSurface
+
+                        Behavior on color {
+                            ColorAnimation { duration: Theme.shortDuration }
+                        }
+
+                        Rectangle {
+                            id: iconBox
+                            anchors.left: parent.left
+                            anchors.leftMargin: Theme.spacingM
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 38
+                            height: 38
+                            radius: Theme.fullRadius(width, height)
+                            color: Theme.withAlpha(Theme.primary, Theme.tonalTintAlpha)
+
+                            StyledText {
+                                anchors.centerIn: parent
+                                text: row.isPhone ? "smartphone" : "computer"
+                                font.family: "Material Symbols Rounded"
+                                font.pixelSize: 21
+                                color: Theme.primary
+                            }
+                        }
 
                         Column {
-                            anchors.left: parent.left
-                            anchors.right: disconnectButton.left
+                            anchors.left: iconBox.right
+                            anchors.right: kickButton.left
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.leftMargin: Theme.spacingM
                             anchors.rightMargin: Theme.spacingM
-                            spacing: Theme.spacingXS
+                            spacing: 2
 
                             StyledText {
                                 text: root.displayName(row.modelData)
@@ -234,38 +255,48 @@ PluginComponent {
                                 width: parent.width
                             }
 
-                            StyledText {
-                                visible: root.showMac
-                                text: row.modelData.mac
-                                color: Theme.onSurfaceVariant
-                                font.pixelSize: Theme.fontSizeSmall
-                            }
-
                             Row {
-                                spacing: Theme.spacingS
+                                spacing: Theme.spacingXS
 
                                 StyledText {
-                                    text: row.modelData.ip || "—"
+                                    text: row.modelData.ip || "no ip"
                                     color: Theme.onSurfaceVariant
                                     font.pixelSize: Theme.fontSizeSmall
                                 }
 
                                 StyledText {
-                                    text: root.signalBars(row.modelData.signal_dbm) + " " + (row.modelData.signal_dbm != null ? row.modelData.signal_dbm + " dBm" : "—")
+                                    text: "·"
+                                    color: Theme.outlineVariant
+                                    font.pixelSize: Theme.fontSizeSmall
+                                }
+
+                                StyledText {
+                                    text: (row.modelData.signal_dbm != null ? row.modelData.signal_dbm + " dBm" : "no signal")
                                     color: Theme.onSurfaceVariant
                                     font.pixelSize: Theme.fontSizeSmall
                                 }
 
                                 StyledText {
-                                    readonly property var rate: root.rates[row.modelData.mac] || {}
-                                    text: "↓ " + root.formatRate(rate.down) + "  ↑ " + root.formatRate(rate.up)
-                                    color: Theme.primary
+                                    text: "·"
+                                    color: Theme.outlineVariant
+                                    font.pixelSize: Theme.fontSizeSmall
+                                }
+
+                                StyledText {
+                                    text: "\u2193 " + root.formatRate(row.rate.down)
+                                    color: Theme.onSurfaceVariant
+                                    font.pixelSize: Theme.fontSizeSmall
+                                }
+
+                                StyledText {
+                                    text: "\u2191 " + root.formatRate(row.rate.up)
+                                    color: Theme.onSurfaceVariant
                                     font.pixelSize: Theme.fontSizeSmall
                                 }
                             }
 
                             StyledText {
-                                visible: (root.errors[row.modelData.mac] || "") !== ""
+                                visible: row.hasError
                                 text: root.errors[row.modelData.mac] || ""
                                 color: Theme.error
                                 font.pixelSize: Theme.fontSizeSmall
@@ -274,43 +305,75 @@ PluginComponent {
                             }
                         }
 
-                        StyledRect {
-                            id: disconnectButton
+                        Rectangle {
+                            id: kickButton
                             anchors.right: parent.right
                             anchors.rightMargin: Theme.spacingM
                             anchors.verticalCenter: parent.verticalCenter
-                            width: disconnectLabel.implicitWidth + Theme.spacingM * 2
+                            width: 32
                             height: 32
-                            radius: Theme.cornerRadiusS
-                            color: disconnectArea.containsMouse ? Theme.withAlpha(Theme.error, 0.2) : Theme.chipSurfaceNested
+                            radius: Theme.fullRadius(width, height)
+                            color: kickArea.containsMouse ? Theme.withAlpha(Theme.error, Theme.tonalTintAlpha) : "transparent"
+
+                            Behavior on color {
+                                ColorAnimation { duration: Theme.shortDuration }
+                            }
 
                             StyledText {
-                                id: disconnectLabel
                                 anchors.centerIn: parent
-                                text: "Disconnect"
-                                color: Theme.error
-                                font.pixelSize: Theme.fontSizeSmall
-                                font.weight: Font.Medium
+                                text: "link_off"
+                                font.family: "Material Symbols Rounded"
+                                font.pixelSize: 18
+                                color: kickArea.containsMouse ? Theme.error : Theme.onSurfaceVariant
+
+                                Behavior on color {
+                                    ColorAnimation { duration: Theme.shortDuration }
+                                }
                             }
 
                             MouseArea {
-                                id: disconnectArea
+                                id: kickArea
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: root.kick(row.modelData.mac)
                             }
                         }
+
+                        MouseArea {
+                            id: rowArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.NoButton
+                            cursorShape: Qt.ArrowCursor
+                        }
                     }
                 }
 
-                StyledText {
+                Item {
                     visible: root.visibleClients.length === 0
                     width: parent.width
-                    horizontalAlignment: Text.AlignHCenter
-                    text: root.iface ? "Nobody is connected." : "No interface is in AP mode."
-                    color: Theme.onSurfaceVariant
-                    font.pixelSize: Theme.fontSizeSmall
+                    height: 72
+
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: Theme.spacingXS
+
+                        StyledText {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: root.iface ? "wifi_tethering_off" : "wifi_off"
+                            font.family: "Material Symbols Rounded"
+                            font.pixelSize: 28
+                            color: Theme.outlineVariant
+                        }
+
+                        StyledText {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: root.iface ? "Nobody is connected." : "No interface is in AP mode."
+                            color: Theme.onSurfaceVariant
+                            font.pixelSize: Theme.fontSizeSmall
+                        }
+                    }
                 }
             }
         }
