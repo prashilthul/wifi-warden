@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 
 use crate::iw::{find_ap_interface, parse_dev_info, parse_station_dump, DevInfo};
 use crate::model::Hotspot;
-use crate::names::{hostname_for_ip, ip_for_mac};
+use crate::names::{ip_for_mac, resolve};
 
 /// Run a command and return its stdout, or an error naming it.
 fn run(program: &str, args: &[&str]) -> Result<String> {
@@ -67,8 +67,32 @@ pub fn snapshot() -> Result<Hotspot> {
     let arp = std::fs::read_to_string("/proc/net/arp").unwrap_or_default();
     for client in &mut clients {
         client.ip = ip_for_mac(&arp, &iface, &client.mac);
-        if let Some(ip) = &client.ip {
-            client.name = hostname_for_ip(ip, 1500);
+    }
+
+    // One budget for all clients, not one each: every lookup runs on its own
+    // thread and the scope waits for the slowest, not the sum.
+    let names: std::collections::HashMap<String, (String, Option<String>)> =
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = clients
+                .iter()
+                .map(|client| {
+                    let ip = client.ip.clone();
+                    scope.spawn(move || ip.map(|ip| (ip.clone(), resolve(&ip, 1500))))
+                })
+                .collect();
+            handles
+                .into_iter()
+                .filter_map(|h| h.join().ok().flatten())
+                .collect()
+        });
+
+    for client in &mut clients {
+        let Some(ip) = client.ip.as_deref() else {
+            continue;
+        };
+        if let Some((name, model)) = names.get(ip) {
+            client.name = Some(name.clone());
+            client.model = model.clone();
         }
     }
 
@@ -79,22 +103,4 @@ pub fn snapshot() -> Result<Hotspot> {
         channel: live.channel.or(channel),
         clients,
     })
-}
-
-/// Fill in names for clients that have an IP but no name yet.
-pub fn refresh_names(hotspot: &mut Hotspot) {
-    for client in &mut hotspot.clients {
-        if client.name.is_some() {
-            continue;
-        }
-        if client.ip.is_none() {
-            let arp = std::fs::read_to_string("/proc/net/arp").unwrap_or_default();
-            if let Some(iface) = &hotspot.interface {
-                client.ip = ip_for_mac(&arp, iface, &client.mac);
-            }
-        }
-        if let Some(ip) = &client.ip {
-            client.name = hostname_for_ip(ip, 1500);
-        }
-    }
 }

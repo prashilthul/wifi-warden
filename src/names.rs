@@ -69,3 +69,61 @@ pub fn parse_getent(text: &str, ip: &str) -> Option<String> {
 pub fn hostname_for_ip(ip: &str, budget_ms: u64) -> Option<String> {
     run_with_budget("getent", &["hosts", ip], budget_ms).and_then(|out| parse_getent(&out, ip))
 }
+
+/// The device model from an `_adb-tls-connect._tcp` TXT record, e.g.
+/// `"api=" "name=CPH2413" "v=1"`.
+pub fn parse_adb_txt(line: &str) -> Option<String> {
+    let fields: Vec<&str> = line.split(';').collect();
+    if fields.len() < 6 || fields[4] != "_adb-tls-connect._tcp" {
+        return None;
+    }
+    let txt = fields[9.min(fields.len() - 1)];
+    let start = txt.find("name=")? + "name=".len();
+    let rest = &txt[start..];
+    let end = rest.find('"').unwrap_or(rest.len());
+    let name = &rest[..end];
+    if name.is_empty() {
+        None
+    } else {
+        Some(name.to_string())
+    }
+}
+
+/// A resolved `avahi-browse` line:
+/// `=;iface;proto;name;service;domain;host;addr;port;"txt"`.
+/// Field 5 is the `local` domain, field 6 the hostname, field 7 the address.
+pub fn parse_adb_record(line: &str) -> Option<(String, Option<String>)> {
+    if !line.starts_with('=') {
+        return None;
+    }
+    let fields: Vec<&str> = line.split(';').collect();
+    if fields.len() < 8 || fields[4] != "_adb-tls-connect._tcp" {
+        return None;
+    }
+    Some((fields[6].to_string(), parse_adb_txt(line)))
+}
+
+/// The model mDNS advertises for `ip`, if any. This costs about a second when
+/// avahi answers, because it waits for the all-for-now packet.
+pub fn model_for_ip(ip: &str, budget_ms: u64) -> Option<String> {
+    let out = run_with_budget("avahi-browse", &["-rtp", "_adb-tls-connect._tcp"], budget_ms)?;
+    out.lines()
+        .filter(|line| line.starts_with('=') && line.split(';').nth(7) == Some(ip))
+        .find_map(parse_adb_txt)
+}
+
+/// `(hostname, model)` for an address. The two lookups are independent, so they
+/// run concurrently and the pair costs the slower one.
+pub fn resolve(ip: &str, budget_ms: u64) -> (String, Option<String>) {
+    let hostname = std::thread::scope(|s| {
+        let host = s.spawn(|| hostname_for_ip(ip, budget_ms));
+        let model = s.spawn(|| model_for_ip(ip, budget_ms));
+        let host = host.join().ok().flatten();
+        let model = model.join().ok().flatten();
+        (host, model)
+    });
+    match hostname {
+        (Some(host), model) => (host, model),
+        (None, model) => (ip.to_string(), model),
+    }
+}
