@@ -6,11 +6,10 @@ you disconnect them.
 NetworkManager's hotspot mode has no client list. The kernel knows everything —
 `iw dev wlan0 station dump` prints every associated station with its signal and
 byte counters — but nothing shows it to you. wifiwarden is that view, living in
-your bar and your dashboard, styled like the rest of DMS.
+your bar, styled like the rest of DMS.
 
 ```
-  bar:        ... │ 📶 2 │ 14:32 │ 🔋 82% │ ...
-  dashboard:  a "Hotspot" tab with one card per connected device
+  bar:  ... │ 📋 │ 📶 │ 14:32 │ 🔋 82% │ ...
 ```
 
 **Status: built, one install step left.** The binary and the plugin exist and
@@ -24,8 +23,7 @@ re-run it) needs your password: run `./install.sh`.
 | | |
 |---|---|
 | **Bar pill** | Appears only while clients are connected. Icon plus count. |
-| **Popout** | Click the pill: every client, with a Disconnect button each. |
-| **Dashboard tab** | A full tab in the DMS dash: one card per device with signal, current rate, total data and connection time. |
+| **Popout** | Click the icon: every client, with a Disconnect button each. |
 | **Disconnect** | One password prompt through DMS's own polkit modal, then the device is dropped. |
 
 ## What it does not do
@@ -141,24 +139,6 @@ happens when someone joins or leaves.
 The popout is for acting, not reading: name, IP, signal, live rate, and the
 button. No confirmation dialog — the password prompt is the confirmation.
 
-## The dashboard tab
-
-The same data, with room to breathe. One card per device:
-
-```
-┌─────────────────────────────┐  ┌─────────────────────────────┐
-│ Android-2.local               │  │ 192.168.1.44                │
-│ OnePlus CPH2413             │  │                             │
-│ 10.42.0.59                  │  │ 10.42.0.61                  │
-│                             │  │                             │
-│ ▂▄▆█ -31 dBm                │  │ ▂▄▆_ -62 dBm                │
-│ ↓ 9.8 MB   ↑ 186 MB         │  │ ↓ 0 B      ↑ 0 B            │
-│ connected 1h 01m · idle 1s  │  │ connected 12m · idle 4m 20s │
-│                             │  │                             │
-│              [ Disconnect ] │  │              [ Disconnect ] │
-└─────────────────────────────┘  └─────────────────────────────┘
-```
-
 ---
 
 ## Install
@@ -206,6 +186,6 @@ no firewall changes.
 | [`docs/superpowers/specs/2026-12-13-wifiwarden-design.md`](docs/superpowers/specs/2026-12-13-wifiwarden-design.md) | The design, as approved: verified facts, JSON contract, surfaces, privileges, risks. |
 | [`docs/superpowers/plans/2026-12-13-wifiwarden-v1.md`](docs/superpowers/plans/2026-12-13-wifiwarden-v1.md) | The implementation plan: nine tasks, each with its failing test first. |
 | [`PLAN.md`](PLAN.md) | The roadmap: milestones and what "done" means for each. |
-| [`docs/plugin.md`](docs/plugin.md) | DMS plugin structure: manifest, pill, popout, dash tab, data contract. |
+| [`docs/plugin.md`](docs/plugin.md) | DMS plugin structure: manifest, icon, popout, data contract. |
 | [`docs/privilege.md`](docs/privilege.md) | The one privileged action, and why `pkexec` is enough. |
 | [`docs/rejected-daemon.md`](docs/rejected-daemon.md) | The D-Bus daemon we considered and did not take. |

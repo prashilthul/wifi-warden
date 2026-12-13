@@ -174,48 +174,22 @@ PluginComponent {
     // ---- bar pill ----------------------------------------------------------
 
     horizontalBarPill: Component {
-        Row {
-            id: pill
-            spacing: Theme.spacingXS
-            // Hidden at zero: no clients, no pill, nothing in the bar.
-            visible: root.clients.length > 0
-            height: parent.widgetThickness
+        // Icon-only, like the clipboard button beside it. The count and the
+        // client list live in the popout, one click away.
+        Item {
+            implicitWidth: root.iconSize
+            implicitHeight: root.iconSize
 
             IconImage {
                 id: pillIcon
                 source: Quickshell.iconPath("network-wireless-symbolic", "wifi")
                 implicitSize: root.iconSize
-                anchors.verticalCenter: parent.verticalCenter
-            }
-
-            StyledText {
-                text: root.clients.length
-                color: Theme.onSurface
-                font.pixelSize: Theme.fontSizeMedium
-                font.weight: Font.Medium
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.centerIn: parent
             }
         }
     }
 
-    verticalBarPill: Component {
-        Column {
-            spacing: Theme.spacingXS
-            visible: root.clients.length > 0
-
-            IconImage {
-                source: Quickshell.iconPath("network-wireless-symbolic", "wifi")
-                implicitSize: root.iconSize
-            }
-
-            StyledText {
-                text: root.clients.length
-                color: Theme.onSurface
-                font.pixelSize: Theme.fontSizeSmall
-                font.weight: Font.Medium
-            }
-        }
-    }
+    verticalBarPill: horizontalBarPill
 
     // ---- popout ------------------------------------------------------------
 
