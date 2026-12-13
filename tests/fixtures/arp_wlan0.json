@@ -1,0 +1,4 @@
+{
+  "name": "arp_wlan0",
+  "stdout": "IP address       HW type     Flags       HW address            Mask     Device\n10.42.0.59       0x1         0x2         aa:bb:cc:dd:ee:01     *        wlan0\n192.168.1.10    0x1         0x2         aa:bb:cc:dd:ee:02     *        eno1\n"
+}

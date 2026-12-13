@@ -1,0 +1,4 @@
+{
+  "name": "iw_dev_info_ap",
+  "stdout": "Interface wlan0\n\tifindex 3\n\twdev 0x1\n\taddr aa:bb:cc:dd:ee:ff\n\tssid arch-hs\n\ttype AP\n\twiphy 0\n\tchannel 6 (2437 MHz), width: 20 MHz, center1: 2437 MHz\n\ttxpower 22.00 dBm\n\tmulticast TXQ:\n\t\tqsz-byt\tqsz-pkt\tflows\tdrops\tmarks\toverlmt\thashcol\ttx-bytes\ttx-packets\n\t\t0\t0\t1480\t0\t0\t0\t0\t274614\t\t1480\n"
+}

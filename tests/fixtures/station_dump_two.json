@@ -1,0 +1,4 @@
+{
+  "name": "station_dump_two",
+  "stdout": "Station aa:bb:cc:dd:ee:01 (on wlan0)\n\tauthorized:\tyes\n\tauthenticated:\tyes\n\tassociated:\tyes\n\tinactive time:\t71 ms\n\trx bytes:\t348450\n\ttx bytes:\t7124788\n\tsignal:  \t-31 [-41, -31] dBm\n\tsignal avg:\t-44 dBm\n\ttx bitrate:\t103.2 MBit/s HE-MCS 8 HE-NSS 1 HE-GI 0 HE-DCM 0\n\trx bitrate:\t6.0 MBit/s\n\tconnected time:\t22 seconds\nStation 92:1e:3a:55:0c:71 (on wlan0)\n\tauthorized:\tyes\n\tauthenticated:\tyes\n\tassociated:\tyes\n\tinactive time:\t264000 ms\n\trx bytes:\t48210\n\ttx bytes:\t1572864\n\tsignal:  \t-62 [-70, -58] dBm\n\tsignal avg:\t-64 dBm\n\ttx bitrate:\t72.2 MBit/s\n\trx bitrate:\t65.0 MBit/s\n\tconnected time:\t720 seconds\n"
+}

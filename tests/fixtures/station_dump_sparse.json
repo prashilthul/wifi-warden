@@ -1,0 +1,4 @@
+{
+  "name": "station_dump_sparse",
+  "stdout": "Station aa:bb:cc:dd:ee:ff (on wlan0)\n\tsignal:  \t-71 dBm\n\tconnected time:\t42 seconds\n"
+}

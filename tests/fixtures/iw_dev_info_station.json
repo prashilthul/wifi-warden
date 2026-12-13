@@ -1,0 +1,4 @@
+{
+  "name": "iw_dev_info_station",
+  "stdout": "Interface wlan0\n\tifindex 3\n\twdev 0x1\n\taddr aa:bb:cc:dd:ee:ff\n\tssid eduroam\n\ttype managed\n\twiphy 0\n\tchannel 44 (5220 MHz), width: 80 MHz, center1: 5210 MHz\n\ttxpower 22.00 dBm\n\tconnected time:\t9001 seconds\n"
+}

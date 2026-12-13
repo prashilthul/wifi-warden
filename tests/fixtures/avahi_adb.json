@@ -1,0 +1,4 @@
+{
+  "name": "avahi_adb",
+  "stdout": "+;wlan0;IPv4;adb-0000-example;_adb-tls-connect._tcp;local\n=;wlan0;IPv4;adb-0000-example;_adb-tls-connect._tcp;local;Android-2.local;10.42.0.59;42911;\"api=\" \"name=CPH2413\" \"v=1\"\n"
+}
