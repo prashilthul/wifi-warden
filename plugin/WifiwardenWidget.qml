@@ -24,6 +24,8 @@ PluginComponent {
     property double lastPollAt: 0
     property var errors: ({})
     property bool warnedMissing: false
+    property bool polling: false
+    property int failures: 0
     property bool reloadPending: false
 
     readonly property var visibleClients: {
@@ -45,14 +47,20 @@ PluginComponent {
     }
 
     function poll() {
-        if (root.reloadPending)
+        if (root.reloadPending || root.polling)
             return;
+        root.polling = true;
+        // A run takes ~1s (mDNS wait), so the timeout leaves room for a busy machine.
         Proc.runCommand("wifiwarden.poll", ["wifiwarden", "--json"], (stdout, exitCode) => {
+            root.polling = false;
             if (exitCode !== 0) {
-                // Keep the last good list: a transient failure must not blank the pill.
-                root.noteMissingOnce(stdout);
+                // Keep the last good list. Only a binary that has never run is "not installed".
+                root.failures++;
+                if (root.lastPollAt === 0 && root.failures >= 3)
+                    root.noteMissingOnce();
                 return;
             }
+            root.failures = 0;
             let data;
             try {
                 data = JSON.parse(stdout);
@@ -61,14 +69,14 @@ PluginComponent {
                 return;
             }
             root.apply(data);
-        }, 1500);
+        }, 5000);
     }
 
-    function noteMissingOnce(stderr) {
+    function noteMissingOnce() {
         if (root.warnedMissing)
             return;
         root.warnedMissing = true;
-        root.notify("wifiwarden is not installed", stderr || "Install the binary to /usr/bin/wifiwarden", "critical");
+        root.notify("wifiwarden is not installed", "Install the binary to /usr/bin/wifiwarden", "critical");
     }
 
     function apply(data) {
